@@ -186,7 +186,7 @@ function formatSubmission(submission: Submission, storedAt: string | undefined):
     field("Can the team export and upload?", submission.exportAbility),
     "",
     "=== 5. HEADLINE NUMBERS ===",
-    `Team size (${TEAM_COLUMNS.map((column) => column.label.toLowerCase()).join(" / ")}):`,
+    `Team size (${TEAM_COLUMNS.map((column) => column.label).join(" / ")}):`,
     ...team,
     "Track record:",
     ...(trackRecord.length
