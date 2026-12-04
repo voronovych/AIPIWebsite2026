@@ -3,24 +3,35 @@
 import { randomUUID } from "node:crypto";
 
 import {
+  CHOICE_FIELDS,
+  CONTACT_ADDRESS,
   type IntakeData,
-  type IntakeTool,
   MAX_LENGTH,
-  MAX_TOOLS,
-  PRESENT,
-  TOOL_MAX_LENGTH,
-  getToolName,
+  MAX_SYSTEMS,
+  MAX_TRACK_RECORD,
+  SYSTEM_MAX_LENGTH,
+  TEAM_COLUMNS,
+  TEAM_ROWS,
+  TRACK_RECORD_MAX_LENGTH,
+  WORKFLOW_COUNT,
+  WORKFLOW_MAX_LENGTH,
+  emptyWorkflow,
+  rowHasAnswers,
+  systemHasAnswers,
   validateIntake,
 } from "@/utils/dataIntake";
 import { isValidIntakeToken } from "@/utils/dataIntakeAccess";
 import { saveIntakeSubmission } from "@/utils/saveIntakeSubmission";
 import { sendFormEmail } from "@/utils/sendFormEmail";
 
-const NOTIFY_ADDRESS = "cmorehouse@aipisolutions.com";
+const NOTIFY_ADDRESSES = ["cmorehouse@aipisolutions.com", "mozmen@aipisolutions.com"];
+
+/** Bumped when the questions change, so stored submissions can be told apart. */
+const FORM_VERSION = 2;
 
 export type IntakeResult = { ok: true } | { ok: false; error: string };
 
-type Submission = IntakeData & { id: string; submittedAt: string };
+type Submission = IntakeData & { id: string; submittedAt: string; formVersion: number };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -36,76 +47,102 @@ function readString(
   return typeof value === "string" ? value.trim().slice(0, maxLength) : "";
 }
 
-function parseTool(input: unknown): IntakeTool {
-  const source = isRecord(input) ? input : {};
-  return {
-    category: readString(source, "category", 100),
-    item: readString(source, "item", TOOL_MAX_LENGTH.item),
-    customName: readString(source, "customName", TOOL_MAX_LENGTH.customName),
-    startYear: readString(source, "startYear", 10),
-    endYear: readString(source, "endYear", 10),
-    contents: readString(source, "contents", TOOL_MAX_LENGTH.contents),
-    size: readString(source, "size", TOOL_MAX_LENGTH.size),
-    canExport: readString(source, "canExport", 20),
-  };
+/** Reads each field in `limits` from `source`, capped to its limit. */
+function readFields<T extends Record<string, number>>(
+  source: Record<string, unknown>,
+  limits: T,
+): Record<keyof T, string> {
+  return Object.fromEntries(
+    Object.entries(limits).map(([key, max]) => [key, readString(source, key, max)]),
+  ) as Record<keyof T, string>;
+}
+
+function readRows<T extends Record<string, number>>(
+  value: unknown,
+  limits: T,
+  maxRows: number,
+): Record<keyof T, string>[] {
+  return Array.isArray(value)
+    ? value.slice(0, maxRows).map((row) => readFields(isRecord(row) ? row : {}, limits))
+    : [];
+}
+
+function readList(source: Record<string, unknown>, key: string): string[] {
+  const value = source[key];
+  return Array.isArray(value)
+    ? [...new Set(value.filter((item): item is string => typeof item === "string").slice(0, 20).map((item) => item.trim().slice(0, 100)))]
+    : [];
 }
 
 /** Rebuilds the submission from untrusted input, keeping only known fields. */
 function parseIntakeData(input: unknown): IntakeData {
   const source = isRecord(input) ? input : {};
-  const tools = Array.isArray(source.tools)
-    ? source.tools.slice(0, MAX_TOOLS + 1).map(parseTool)
-    : [];
+  const choiceLimits = Object.fromEntries(Object.keys(CHOICE_FIELDS).map((key) => [key, 100]));
+  const workflows = readRows(source.workflows, WORKFLOW_MAX_LENGTH, WORKFLOW_COUNT);
+  while (workflows.length < WORKFLOW_COUNT) workflows.push(emptyWorkflow());
 
   return {
-    firstName: readString(source, "firstName", MAX_LENGTH.firstName),
-    lastName: readString(source, "lastName", MAX_LENGTH.lastName),
-    email: readString(source, "email", MAX_LENGTH.email),
-    phone: readString(source, "phone", MAX_LENGTH.phone),
-    role: readString(source, "role", MAX_LENGTH.role),
-    companyName: readString(source, "companyName", MAX_LENGTH.companyName),
-    website: readString(source, "website", MAX_LENGTH.website),
-    country: readString(source, "country", 100),
-    description: readString(source, "description", MAX_LENGTH.description),
-    startYear: readString(source, "startYear", 10),
-    endYear: readString(source, "endYear", 10),
-    status: readString(source, "status", 100),
-    fte: readString(source, "fte", MAX_LENGTH.fte),
-    ftePeak: readString(source, "ftePeak", MAX_LENGTH.ftePeak),
-    contractors: readString(source, "contractors", MAX_LENGTH.contractors),
-    industry: readString(source, "industry", 100),
-    revenue: readString(source, "revenue", 100),
-    volume: readString(source, "volume", 100),
-    languages: readString(source, "languages", MAX_LENGTH.languages),
-    transfer: readString(source, "transfer", 100),
-    exportAbility: readString(source, "exportAbility", 100),
-    heardFrom: readString(source, "heardFrom", 100),
-    notes: readString(source, "notes", MAX_LENGTH.notes),
-    tools,
+    ...readFields(source, MAX_LENGTH),
+    ...(readFields(source, choiceLimits) as Record<keyof typeof CHOICE_FIELDS, string>),
+    planningCycles: readList(source, "planningCycles"),
+    customerTypes: readList(source, "customerTypes"),
+    // One past each limit, so validation can report too many.
+    trackRecord: readRows(source.trackRecord, TRACK_RECORD_MAX_LENGTH, MAX_TRACK_RECORD + 1),
+    workflows,
+    systems: readRows(source.systems, SYSTEM_MAX_LENGTH, MAX_SYSTEMS + 1),
     consent: source.consent === true,
   };
-}
-
-function formatPeriod(startYear: string, endYear: string): string {
-  return `${startYear || "?"} – ${endYear === PRESENT ? "present" : endYear}`;
 }
 
 function formatSubmission(submission: Submission, storedAt: string | undefined): string {
   const value = (text: string) => text || "(not provided)";
   const block = (text: string) =>
     text ? text.split("\n").map((line) => `  ${line}`).join("\n") : "  (not provided)";
+  const list = (items: string[]) => (items.length ? items.join(", ") : "(not provided)");
+  const field = (label: string, text: string) => `${label}: ${value(text)}`;
+  const long = (label: string, text: string) => [`${label}:`, block(text)];
 
-  const tools = submission.tools.flatMap((tool, index) => [
-    `${index + 1}. ${getToolName(tool)} (${tool.category})`,
-    `   Used: ${formatPeriod(tool.startYear, tool.endYear)}`,
-    `   What's in it: ${value(tool.contents)}`,
-    `   Approx. export size: ${value(tool.size)}`,
-    `   Can it export?: ${value(tool.canExport)}`,
+  const team = TEAM_ROWS.map(
+    (row) =>
+      `  ${row.label}: ${TEAM_COLUMNS.map((column) => value(submission[`${row.key}${column.key}`])).join(" / ")}`,
+  );
+
+  const trackRecord = submission.trackRecord.filter((row) => rowHasAnswers(row));
+
+  const workflows = submission.workflows.flatMap((workflow, index) => [
+    `Workflow ${index + 1}:`,
+    ...(rowHasAnswers(workflow)
+      ? [
+          `  Times a year: ${value(workflow.timesPerYear)}`,
+          `  Hours each: ${value(workflow.hoursEach)}`,
+          `  Typical value: ${value(workflow.typicalValue)}`,
+          "  Description:",
+          block(workflow.description).replace(/^/gm, "  "),
+        ]
+      : ["  (not provided)"]),
     "",
   ]);
 
+  const systems = submission.systems.filter(systemHasAnswers);
+  const systemLines = systems.flatMap((system, index) => [
+    `${index + 1}. ${value(system.product)} (used for: ${value(system.usedFor)})`,
+    `   Department or function: ${value(system.department)}`,
+    `   Users: ${value(system.users)}`,
+    `   Dates: ${system.start || "?"} to ${system.end || "?"}`,
+    `   Export size: ${value(system.exportSize)}`,
+    `   What's in it: ${value(system.contents)}`,
+    `   Can it export?: ${value(system.canExport)}`,
+    `   Notes: ${value(system.notes)}`,
+    "",
+  ]);
+
+  const codebase =
+    submission.codebase === "Yes" && submission.codebaseSize
+      ? `Yes, rough size: ${submission.codebaseSize}`
+      : submission.codebase;
+
   return [
-    "New data intake submission from aipisolutions.com",
+    "New data inventory submission from aipisolutions.com",
     "",
     `Submission ID: ${submission.id}`,
     `Submitted: ${submission.submittedAt}`,
@@ -113,39 +150,58 @@ function formatSubmission(submission: Submission, storedAt: string | undefined):
       ? `Saved to: ${storedAt}`
       : "Saved to: NOT SAVED. Saving to the server failed, so this email is the only copy.",
     "",
-    "=== 1. COMPANY ===",
-    `First name: ${submission.firstName}`,
-    `Last name: ${submission.lastName}`,
-    `Work email: ${submission.email}`,
-    `Phone number: ${value(submission.phone)}`,
-    `Your role: ${value(submission.role)}`,
-    `Company name: ${submission.companyName}`,
-    `Company website: ${value(submission.website)}`,
-    `Country: ${submission.country}`,
-    "What the company does:",
-    block(submission.description),
+    "=== 1. CONTACT ===",
+    field("Company name", submission.companyName),
+    field("Website", submission.website),
+    field("Primary contact name", submission.contactName),
+    field("Role", submission.role),
+    field("Email", submission.email),
+    field("Phone", submission.phone),
     "",
-    "=== 2. DATA ESTIMATE ===",
-    `Operating period: ${formatPeriod(submission.startYear, submission.endYear)}`,
-    `Operating status: ${submission.status}`,
-    `Team size, full-time now: ${submission.fte}`,
-    `Team size, full-time at peak: ${value(submission.ftePeak)}`,
-    `Team size, contractors: ${value(submission.contractors)}`,
-    `Industry: ${submission.industry}`,
-    `Average annual revenue: ${submission.revenue}`,
-    `Total data volume, all storage combined: ${submission.volume}`,
-    `Language of records: ${value(submission.languages)}`,
-    `How soon could you transfer your data?: ${submission.transfer}`,
-    `Can your team export and upload?: ${submission.exportAbility}`,
-    `How did you hear about us?: ${value(submission.heardFrom)}`,
-    "Anything else we should know?:",
-    block(submission.notes),
+    "=== 2. COMPANY ===",
+    field("Legal entity", submission.legalEntity),
+    field("Sector or industry", submission.sector),
+    field("Country", submission.country),
+    field("Headquarters city and state", submission.headquarters),
+    field("Other offices", submission.otherOffices),
+    field("Year founded", submission.yearFounded),
+    field("Operating status", submission.status),
+    field("If no longer operating", submission.closedDetails),
+    field("Revenue scale", submission.revenue),
+    `Planning cycles: ${list(submission.planningCycles)}`,
+    ...long("Planning cycles: who takes part, where plans and results are kept", submission.planningNotes),
+    ...long("Who you serve", submission.whoYouServe),
+    ...long("Clients by country", submission.clientsByCountry),
+    `Customer type: ${list(submission.customerTypes)}`,
+    field("Where employees are based", submission.employeeLocations),
+    field("Language of records", submission.languages),
     "",
-    `=== 3. SYSTEMS (${submission.tools.length}) ===`,
-    ...tools,
-    `Consent to be contacted about licensing and to share with licensing partners: ${
-      submission.consent ? "Yes" : "No"
-    }`,
+    "=== 3. THE FIRM IN THEIR WORDS ===",
+    ...long("How they market the company to clients or investors", submission.pitch),
+    ...long("Products and services", submission.productsServices),
+    "",
+    "=== 4. LICENSING AND EXPORT ===",
+    field("Licensing readiness", submission.licensingReadiness),
+    field("Time to provide export or access", submission.transfer),
+    field("Can the team export and upload?", submission.exportAbility),
+    "",
+    "=== 5. HEADLINE NUMBERS ===",
+    `Team size (${TEAM_COLUMNS.map((column) => column.label.toLowerCase()).join(" / ")}):`,
+    ...team,
+    "Track record:",
+    ...(trackRecord.length
+      ? trackRecord.map((row) => `  - ${value(row.measure)}: ${value(row.number)} (${value(row.period)})`)
+      : ["  (not provided)"]),
+    "",
+    "=== 6. TWO COMMON WORKFLOWS ===",
+    ...workflows,
+    `=== 7. SYSTEMS (${systems.length}) ===`,
+    ...(systems.length ? systemLines : ["(none listed)", ""]),
+    field("Codebase available", codebase),
+    field("Former employees' data", submission.formerEmployeeData),
+    field("Total data volume", submission.totalVolume),
+    "",
+    `Confidentiality acknowledged: ${submission.consent ? "Yes" : "No"}`,
   ].join("\n");
 }
 
@@ -170,6 +226,7 @@ export async function submitDataIntake(
   const submission: Submission = {
     id: randomUUID(),
     submittedAt: new Date().toISOString(),
+    formVersion: FORM_VERSION,
     ...data,
   };
 
@@ -185,7 +242,7 @@ export async function submitDataIntake(
   }
 
   const email = {
-    to: NOTIFY_ADDRESS,
+    to: NOTIFY_ADDRESSES,
     subject: `Data intake from ${submission.companyName.replace(/\s+/g, " ")}`,
     text: formatSubmission(submission, storedAt),
   };
@@ -202,7 +259,7 @@ export async function submitDataIntake(
       console.error("Data intake submission failed to send:", retryError);
       return {
         ok: false,
-        error: `Something went wrong sending your answers. Please try again, or email ${NOTIFY_ADDRESS}.`,
+        error: `Something went wrong sending your answers. Please try again, or email ${CONTACT_ADDRESS}.`,
       };
     }
   }

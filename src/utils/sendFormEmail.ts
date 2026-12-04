@@ -38,7 +38,7 @@ function sanitizeFilename(filename: string): string {
 }
 
 function buildRawMessage(
-  to: string,
+  to: string[],
   subject: string,
   text: string,
   replyTo: string | undefined,
@@ -49,7 +49,7 @@ function buildRawMessage(
 
   const headers = [
     `From: ${encodeHeader(FROM_DISPLAY)} <${FROM_ADDRESS}>`,
-    `To: ${to}`,
+    `To: ${to.join(", ")}`,
     ...(replyTo ? [`Reply-To: ${replyTo}`] : []),
     `Subject: ${encodeHeader(subject)}`,
     "MIME-Version: 1.0",
@@ -77,8 +77,9 @@ function buildRawMessage(
 
 /**
  * Sends a form submission notification to the AiPi intake address, or to
- * `to` when given. Throws if SES rejects the message, so callers can surface a
- * failure to the visitor rather than silently dropping their enquiry.
+ * `to` (one address or several) when given. Throws if SES rejects the
+ * message, so callers can surface a failure to the visitor rather than
+ * silently dropping their enquiry.
  */
 export async function sendFormEmail({
   to = TO_ADDRESS,
@@ -87,21 +88,22 @@ export async function sendFormEmail({
   replyTo,
   attachment,
 }: {
-  to?: string;
+  to?: string | string[];
   subject: string;
   text: string;
   replyTo?: string;
   attachment?: EmailAttachment;
 }): Promise<void> {
+  const recipients = Array.isArray(to) ? to : [to];
   const command = attachment
     ? new SendEmailCommand({
         FromEmailAddress: FROM_ADDRESS,
-        Destination: { ToAddresses: [to] },
-        Content: { Raw: { Data: buildRawMessage(to, subject, text, replyTo, attachment) } },
+        Destination: { ToAddresses: recipients },
+        Content: { Raw: { Data: buildRawMessage(recipients, subject, text, replyTo, attachment) } },
       })
     : new SendEmailCommand({
         FromEmailAddress: `${encodeHeader(FROM_DISPLAY)} <${FROM_ADDRESS}>`,
-        Destination: { ToAddresses: [to] },
+        Destination: { ToAddresses: recipients },
         ...(replyTo ? { ReplyToAddresses: [replyTo] } : {}),
         Content: {
           Simple: {

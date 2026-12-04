@@ -1,15 +1,31 @@
 /**
- * Data intake form: option lists, the shape of a submission, and its
- * validation rules. Shared by the form, which checks each step before moving
- * on, and the server action, which re-checks everything because server
- * functions accept direct POSTs.
+ * Data inventory form: the questions, option lists, the shape of a
+ * submission, and its validation rules. Shared by the form, which checks each
+ * step before moving on, and the server action, which re-checks everything
+ * because server functions accept direct POSTs.
+ *
+ * Questions and wording follow the "AiPi - Data Inventory Form" PDF, one
+ * step per section. Only the contact basics and the confidentiality
+ * acknowledgement are required; estimates and "not sure" are fine elsewhere.
  */
 
-export const STEPS = ["Company", "Data estimate", "Systems"] as const;
+export const STEPS = [
+  { title: "Contact", short: "Contact" },
+  { title: "Company", short: "Company" },
+  { title: "The firm in your words", short: "In your words" },
+  { title: "Licensing and export", short: "Licensing" },
+  { title: "Headline numbers", short: "Numbers" },
+  { title: "Two common workflows", short: "Workflows" },
+  { title: "Systems", short: "Systems" },
+] as const;
 
+/** Where the company is told to write with questions or changes. */
+export const CONTACT_ADDRESS = "mozmen@aipisolutions.com";
+
+export const MAX_SYSTEMS = 150;
+export const MAX_TRACK_RECORD = 5;
+export const WORKFLOW_COUNT = 2;
 export const PRESENT = "Present";
-export const NOT_LISTED = "Not listed";
-export const MAX_TOOLS = 150;
 
 /**
  * Longest accepted value for each free-text field. The inputs enforce these
@@ -17,38 +33,84 @@ export const MAX_TOOLS = 150;
  * seeing it.
  */
 export const MAX_LENGTH = {
-  firstName: 100,
-  lastName: 100,
-  email: 254,
-  phone: 50,
-  role: 200,
+  // 1 Contact
   companyName: 200,
   website: 300,
+  contactName: 200,
+  role: 200,
+  email: 254,
+  phone: 50,
+  // 2 Company
+  legalEntity: 500,
+  sector: 200,
+  headquarters: 200,
+  otherOffices: 1000,
+  yearFounded: 20,
+  closedDetails: 1000,
+  planningNotes: 2000,
+  whoYouServe: 2000,
+  clientsByCountry: 2000,
+  employeeLocations: 1000,
+  languages: 1000,
+  // 3 The firm in your words
+  pitch: 5000,
+  productsServices: 5000,
+  // 5 Headline numbers: team size table, `${row}${column}`
+  fullTimeToday: 100,
+  fullTimePeak: 100,
+  fullTimeTotal: 100,
+  fullTimeUs: 100,
+  deskToday: 100,
+  deskPeak: 100,
+  deskTotal: 100,
+  deskUs: 100,
+  contractorsToday: 100,
+  contractorsPeak: 100,
+  contractorsTotal: 100,
+  contractorsUs: 100,
+  // 7 Systems
+  codebaseSize: 200,
+  totalVolume: 1000,
+} as const;
+
+export const TRACK_RECORD_MAX_LENGTH = {
+  measure: 200,
+  number: 100,
+  period: 100,
+} as const;
+
+export const WORKFLOW_MAX_LENGTH = {
+  timesPerYear: 100,
+  hoursEach: 100,
+  typicalValue: 200,
   description: 5000,
-  fte: 20,
-  ftePeak: 20,
-  contractors: 20,
-  languages: 500,
-  notes: 10000,
 } as const;
 
-export const TOOL_MAX_LENGTH = {
-  /** Also the search box, whose text names a system that isn't listed. */
-  item: 200,
-  customName: 200,
+export const SYSTEM_MAX_LENGTH = {
+  product: 200,
+  usedFor: 200,
+  department: 200,
+  users: 50,
+  start: 20,
+  end: 20,
+  exportSize: 100,
   contents: 1000,
-  size: 100,
+  canExport: 200,
+  notes: 1000,
 } as const;
 
-const FIRST_YEAR = 1950;
+export const TEAM_ROWS = [
+  { key: "fullTime", label: "Full-time employees" },
+  { key: "desk", label: "Of which desk-based" },
+  { key: "contractors", label: "Contractors" },
+] as const;
 
-/** Current year down to 1950, newest first. */
-export function getYears(): string[] {
-  const currentYear = new Date().getFullYear();
-  return Array.from({ length: currentYear - FIRST_YEAR + 1 }, (_, index) =>
-    String(currentYear - index),
-  );
-}
+export const TEAM_COLUMNS = [
+  { key: "Today", label: "Today" },
+  { key: "Peak", label: "At peak, and roughly when" },
+  { key: "Total", label: "Total over history" },
+  { key: "Us", label: "% in the US, today" },
+] as const;
 
 export const COUNTRIES: readonly string[] = [
   "United States",
@@ -252,7 +314,7 @@ export const COUNTRIES: readonly string[] = [
   "Zimbabwe",
 ];
 
-export const INDUSTRY_GROUPS: readonly {
+const INDUSTRY_GROUPS: readonly {
   group: string;
   options: readonly string[];
 }[] = [
@@ -309,63 +371,13 @@ export const INDUSTRY_GROUPS: readonly {
   },
 ];
 
-const INDUSTRIES: readonly string[] = INDUSTRY_GROUPS.flatMap(
+/** Suggestions for the free-text "Sector or industry" field. */
+export const SECTOR_SUGGESTIONS: readonly string[] = INDUSTRY_GROUPS.flatMap(
   (group) => group.options,
-);
+).filter((option) => !option.startsWith("Other"));
 
-export const STATUS_OPTIONS: readonly string[] = [
-  "Operating",
-  "No longer operating",
-  "Partially operating / winding down",
-  "Not sure",
-];
-
-export const REVENUE_OPTIONS: readonly string[] = [
-  "Under $1M",
-  "$1M–$5M",
-  "$5M–$10M",
-  "$10M–$25M",
-  "$25M–$50M",
-  "$50M–$100M",
-  "$100M+",
-  "Not sure / prefer not to say",
-];
-
-export const VOLUME_OPTIONS: readonly string[] = [
-  "Under 100 GB",
-  "100 GB–1 TB",
-  "1–10 TB",
-  "10–50 TB",
-  "50–250 TB",
-  "250 TB+",
-  "Not sure",
-];
-
-export const TRANSFER_OPTIONS: readonly string[] = [
-  "Within 24–48h",
-  "Within a week",
-  "Within 2–4 weeks",
-  "More than a month",
-];
-
-export const EXPORT_ABILITY_OPTIONS: readonly string[] = [
-  "Yes",
-  "Yes, with some guidance",
-  "No, we need help",
-  "Not sure",
-];
-
-export const CAN_EXPORT_OPTIONS: readonly string[] = ["Yes", "No", "Not sure"];
-
-export const HEARD_FROM_OPTIONS: readonly string[] = [
-  "Email",
-  "LinkedIn",
-  "Social media",
-  "Referral",
-  "Other",
-];
-
-export const TOOL_CATEGORIES: readonly {
+/** Named products, used only as name suggestions. */
+const SYSTEM_CATALOG: readonly {
   category: string;
   items: readonly string[];
 }[] = [
@@ -666,205 +678,390 @@ export const TOOL_CATEGORIES: readonly {
   },
 ];
 
-export type IntakeTool = {
-  category: string;
-  item: string;
-  customName: string;
-  startYear: string;
-  endYear: string;
-  contents: string;
-  size: string;
-  canExport: string;
-};
+/** Product names suggested in each system's "System and product" field. */
+export const SYSTEM_SUGGESTIONS: readonly string[] = [
+  ...new Set(
+    SYSTEM_CATALOG.flatMap((group) => group.items).filter(
+      (item) => !item.startsWith("Other "),
+    ),
+  ),
+];
 
-export type IntakeData = {
-  firstName: string;
-  lastName: string;
-  email: string;
-  phone: string;
-  role: string;
-  companyName: string;
-  website: string;
-  country: string;
-  description: string;
-  startYear: string;
-  endYear: string;
-  status: string;
-  fte: string;
-  ftePeak: string;
-  contractors: string;
-  industry: string;
-  revenue: string;
-  volume: string;
-  languages: string;
-  transfer: string;
-  exportAbility: string;
-  heardFrom: string;
-  notes: string;
-  tools: IntakeTool[];
-  consent: boolean;
-};
+export const STATUS_OPTIONS: readonly string[] = [
+  "Operating",
+  "Winding down",
+  "No longer operating",
+  "Not sure",
+];
+
+export const REVENUE_OPTIONS: readonly string[] = [
+  "Under $1M",
+  "$1M to $5M",
+  "$5M to $10M",
+  "$10M to $25M",
+  "$25M to $50M",
+  "$50M to $100M",
+  "$100M+",
+  "Prefer not to say",
+];
+
+export const NO_PLANNING = "None of these";
+
+export const PLANNING_OPTIONS: readonly string[] = [
+  "Annual budget or plan",
+  "Quarterly targets",
+  "Monthly reviews",
+  "Weekly team meetings",
+  NO_PLANNING,
+];
+
+export const CUSTOMER_TYPE_OPTIONS: readonly string[] = [
+  "B2B",
+  "B2C",
+  "Government",
+  "Mixed",
+];
+
+export const LICENSING_OPTIONS: readonly string[] = [
+  "Ready to discuss licensing",
+  "Interested, internal review needed",
+  "Exploring or not sure",
+  "Not available for licensing",
+];
+
+export const TRANSFER_OPTIONS: readonly string[] = [
+  "Within a week",
+  "2 to 4 weeks",
+  "Over a month",
+  "Not sure",
+];
+
+export const EXPORT_ABILITY_OPTIONS: readonly string[] = [
+  "Yes",
+  "With some guidance",
+  "We need help",
+  "Not sure",
+];
+
+export const CODEBASE_OPTIONS: readonly string[] = ["No", "Not sure", "Yes"];
+
+export const FORMER_EMPLOYEE_DATA_OPTIONS: readonly string[] = [
+  "Kept",
+  "Partly deleted",
+  "Deleted",
+  "Not sure",
+];
+
+/** Single-answer questions: each value must be empty or one of its options. */
+export const CHOICE_FIELDS = {
+  country: COUNTRIES,
+  status: STATUS_OPTIONS,
+  revenue: REVENUE_OPTIONS,
+  licensingReadiness: LICENSING_OPTIONS,
+  transfer: TRANSFER_OPTIONS,
+  exportAbility: EXPORT_ABILITY_OPTIONS,
+  codebase: CODEBASE_OPTIONS,
+  formerEmployeeData: FORMER_EMPLOYEE_DATA_OPTIONS,
+} as const;
+
+/** Tick-all-that-apply questions. */
+export const MULTI_CHOICE_FIELDS = {
+  planningCycles: PLANNING_OPTIONS,
+  customerTypes: CUSTOMER_TYPE_OPTIONS,
+} as const;
+
+export type TrackRecordRow = Record<keyof typeof TRACK_RECORD_MAX_LENGTH, string>;
+export type Workflow = Record<keyof typeof WORKFLOW_MAX_LENGTH, string>;
+export type IntakeSystem = Record<keyof typeof SYSTEM_MAX_LENGTH, string>;
+
+export type TextField = keyof typeof MAX_LENGTH;
+export type ChoiceField = keyof typeof CHOICE_FIELDS;
+export type MultiChoiceField = keyof typeof MULTI_CHOICE_FIELDS;
+
+export type IntakeData = Record<TextField | ChoiceField, string> &
+  Record<MultiChoiceField, string[]> & {
+    trackRecord: TrackRecordRow[];
+    workflows: Workflow[];
+    systems: IntakeSystem[];
+    consent: boolean;
+  };
 
 export type IntakeField = keyof IntakeData;
 
-export type FieldError = { field: IntakeField; message: string };
+export type FieldError = {
+  field: IntakeField;
+  message: string;
+  /** Element to focus when it isn't the field's own input. */
+  focusId?: string;
+  /** Row the error belongs to, for list fields. */
+  index?: number;
+};
+
+/** The PDF's "Systems to think through" prompts. */
+export const SYSTEM_PROMPTS: readonly { usedFor: string; examples: string }[] = [
+  { usedFor: "Email", examples: "Outlook, Gmail" },
+  { usedFor: "Files and documents", examples: "SharePoint, Google Drive" },
+  { usedFor: "Chat", examples: "Teams, Slack" },
+  { usedFor: "Work management", examples: "Asana, Jira, Monday" },
+  { usedFor: "Knowledge management", examples: "Confluence, Notion" },
+  { usedFor: "BI and analytics", examples: "Power BI, Tableau" },
+  { usedFor: "Legal system of record", examples: "iManage, Clio" },
+  { usedFor: "Core operating software", examples: "POS, field service, lab" },
+  { usedFor: "Accounting and AP", examples: "QuickBooks, Xero, NetSuite" },
+  { usedFor: "Banking and treasury", examples: "Statements, card portals" },
+  { usedFor: "CRM and sales", examples: "Salesforce, HubSpot" },
+  { usedFor: "Payments and billing", examples: "Stripe, Square" },
+  { usedFor: "HR and payroll", examples: "Workday, ADP, Gusto" },
+  { usedFor: "Support and ticketing", examples: "Zendesk, Intercom" },
+  { usedFor: "Phone and call recording", examples: "RingCentral, Aircall" },
+  { usedFor: "Marketing and ads", examples: "Google Ads, Mailchimp" },
+  { usedFor: "Reviews and reputation", examples: "Google, Trustpilot" },
+  { usedFor: "Website and ecommerce", examples: "Shopify, your own app" },
+  { usedFor: "Inventory and logistics", examples: "ShipStation, Samsara" },
+  { usedFor: "Contracts and e-signature", examples: "DocuSign, Ironclad" },
+  { usedFor: "Industry portals", examples: "Regulator or permit portals" },
+  { usedFor: "Legacy systems", examples: "Old servers and databases" },
+  { usedFor: "Paper archives", examples: "Scans, boxes in storage" },
+  { usedFor: "Code", examples: "GitHub, GitLab, Bitbucket" },
+];
+
+/** The PDF's example rows, shown above the systems list. */
+export const SYSTEM_EXAMPLES: readonly IntakeSystem[] = [
+  {
+    product: "QuickBooks Online",
+    usedFor: "Accounting",
+    department: "Finance",
+    users: "4",
+    start: "2019-01",
+    end: "2024-09",
+    exportSize: "35 GB",
+    contents: "Invoices, POs, payments, general ledger",
+    canExport: "Yes, CSV",
+    notes: "Older years in Desktop",
+  },
+  {
+    product: "Microsoft Outlook",
+    usedFor: "Email",
+    department: "All departments",
+    users: "40",
+    start: "2015-03",
+    end: PRESENT,
+    exportSize: "120 GB",
+    contents: "1.2M emails across 40 mailboxes, with attachments",
+    canExport: "Yes, PST",
+    notes: "Includes former staff mailboxes",
+  },
+  {
+    product: "SharePoint",
+    usedFor: "Files and documents",
+    department: "All departments",
+    users: "55",
+    start: "2017-06",
+    end: PRESENT,
+    exportSize: "2.4 TB",
+    contents: "310K files: contracts, models, decks, reports",
+    canExport: "Yes, folder export",
+    notes: "Older files on a network drive",
+  },
+  {
+    product: "Slack",
+    usedFor: "Chat",
+    department: "All departments",
+    users: "50",
+    start: "2018-02",
+    end: PRESENT,
+    exportSize: "15 GB",
+    contents: "2.1M messages across 120 channels, with files",
+    canExport: "Yes, JSON",
+    notes: "Includes archived channels",
+  },
+];
+
+const keysOf = <T extends object>(object: T) => Object.keys(object) as (keyof T & string)[];
+
+function blankFields<K extends string>(keys: readonly K[]): Record<K, string> {
+  return Object.fromEntries(keys.map((key) => [key, ""])) as Record<K, string>;
+}
+
+export const emptyTrackRecordRow = (): TrackRecordRow => blankFields(keysOf(TRACK_RECORD_MAX_LENGTH));
+export const emptyWorkflow = (): Workflow => blankFields(keysOf(WORKFLOW_MAX_LENGTH));
+export const emptySystem = (usedFor = ""): IntakeSystem => ({
+  ...blankFields(keysOf(SYSTEM_MAX_LENGTH)),
+  usedFor,
+});
 
 export const EMPTY_INTAKE: IntakeData = {
-  firstName: "",
-  lastName: "",
-  email: "",
-  phone: "",
-  role: "",
-  companyName: "",
-  website: "",
-  country: "",
-  description: "",
-  startYear: "",
-  endYear: PRESENT,
-  status: "Operating",
-  fte: "",
-  ftePeak: "",
-  contractors: "",
-  industry: "",
-  revenue: "",
-  volume: "",
-  languages: "",
-  transfer: "",
-  exportAbility: "",
-  heardFrom: "",
-  notes: "",
-  tools: [],
+  ...blankFields(keysOf(MAX_LENGTH)),
+  ...blankFields(keysOf(CHOICE_FIELDS)),
+  planningCycles: [],
+  customerTypes: [],
+  trackRecord: [emptyTrackRecordRow(), emptyTrackRecordRow(), emptyTrackRecordRow()],
+  workflows: [emptyWorkflow(), emptyWorkflow()],
+  // The PDF's row 1 is always email.
+  systems: [emptySystem("Email")],
   consent: false,
 };
 
-// ASCII only, with no stray dots or trailing punctuation: the address is
-// used as the email's Reply-To, and SES rejects anything else.
-const EMAIL_PATTERN =
-  /^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,}$/;
-const COUNT_PATTERN = /^\d{1,7}$/;
-
-/** A head count; thousands separators such as "1,200" are fine. */
-function isCount(value: string): boolean {
-  return COUNT_PATTERN.test(value.replace(/[\s,]/g, ""));
-}
+/** Which fields each step asks for, in the order they appear. */
+export const STEP_FIELDS: readonly (readonly IntakeField[])[] = [
+  ["companyName", "website", "contactName", "role", "email", "phone"],
+  [
+    "legalEntity", "sector", "country", "headquarters", "otherOffices", "yearFounded",
+    "status", "closedDetails", "revenue", "planningCycles", "planningNotes",
+    "whoYouServe", "clientsByCountry", "customerTypes", "employeeLocations", "languages",
+  ],
+  ["pitch", "productsServices"],
+  ["licensingReadiness", "transfer", "exportAbility"],
+  [
+    ...TEAM_ROWS.flatMap((row) => TEAM_COLUMNS.map((column) => `${row.key}${column.key}` as TextField)),
+    "trackRecord",
+  ],
+  ["workflows"],
+  ["systems", "codebase", "codebaseSize", "formerEmployeeData", "totalVolume", "consent"],
+];
 
 function isBlank(value: string): boolean {
   return !value.trim();
 }
 
-function isValidYear(value: string): boolean {
-  return (
-    /^\d{4}$/.test(value) &&
-    Number(value) >= FIRST_YEAR &&
-    Number(value) <= new Date().getFullYear()
-  );
+/** True when any field of a list row is filled in, ignoring `ignore`. */
+export function rowHasAnswers(row: Record<string, string>, ignore: readonly string[] = []): boolean {
+  return Object.entries(row).some(([key, value]) => !ignore.includes(key) && !isBlank(value));
 }
 
-/**
- * True for the "Other …" catch-all entries, which need the visitor to name the
- * actual system. Systems typed in by hand are already named.
- */
-export function needsCustomName(tool: Pick<IntakeTool, "category" | "item">): boolean {
-  return tool.category !== NOT_LISTED && tool.item.startsWith("Other ");
+/** True when a system row has more than its pre-filled "Used for". */
+export function systemHasAnswers(system: IntakeSystem): boolean {
+  return rowHasAnswers(system, ["usedFor"]);
 }
 
-export function getToolName(tool: IntakeTool): string {
-  return (needsCustomName(tool) ? tool.customName : tool.item).trim();
+/** True when the visitor has answered anything on the step. */
+export function stepHasAnswers(step: number, data: IntakeData): boolean {
+  return STEP_FIELDS[step].some((field) => {
+    if (field === "systems") return data.systems.some(systemHasAnswers);
+    const value = data[field];
+    if (typeof value === "boolean") return value;
+    if (typeof value === "string") return !isBlank(value);
+    return value.some((item) => (typeof item === "string" ? true : rowHasAnswers(item)));
+  });
 }
 
-export function validateTool(tool: IntakeTool): string {
-  const name = getToolName(tool) || "a tool";
+// ASCII only, with no stray dots or trailing punctuation: the address is
+// used as the email's Reply-To, and SES rejects anything else.
+const EMAIL_PATTERN =
+  /^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,}$/;
+const DATE_PATTERN = /^(\d{4})(?:-(0[1-9]|1[0-2]))?$/;
+const NOT_SURE = /^not sure$/i;
 
-  if (needsCustomName(tool) && isBlank(tool.customName)) {
-    return `Please name the ${tool.item.slice("Other ".length)}.`;
+/** "YYYY" or "YYYY-MM" (1900 to this year) as a comparable month count, else null. */
+function monthNumber(value: string): number | null {
+  const match = DATE_PATTERN.exec(value.trim());
+  if (!match) return null;
+  const year = Number(match[1]);
+  if (year < 1900 || year > new Date().getFullYear()) return null;
+  return year * 12 + (match[2] ? Number(match[2]) - 1 : 0);
+}
+
+/** Checks one system's dates; returns the problem and which date it's in. */
+export function validateSystem(
+  system: IntakeSystem,
+  index: number,
+): { message: string; key: "start" | "end" } | null {
+  const product = system.product.trim();
+  const name = `System ${index + 1}${product ? ` (${product})` : ""}`;
+  const start = system.start.trim();
+  const end = system.end.trim();
+  const startMonth = monthNumber(start);
+  const endMonth = monthNumber(end);
+
+  if (start && !NOT_SURE.test(start) && startMonth === null) {
+    return { key: "start", message: `${name}: write the start date as YYYY-MM, for example 2019-01.` };
   }
-  if (isBlank(tool.item)) return "Please name the tool.";
-  if (!isValidYear(tool.startYear)) {
-    return `Please pick the year you started using ${name}.`;
+  if (end && !NOT_SURE.test(end) && end.toLowerCase() !== PRESENT.toLowerCase() && endMonth === null) {
+    return { key: "end", message: `${name}: write the end date as YYYY-MM, or Present.` };
   }
-  if (tool.endYear !== PRESENT && !isValidYear(tool.endYear)) {
-    return `Please pick when you stopped using ${name}.`;
+  if (startMonth !== null && endMonth !== null && endMonth < startMonth) {
+    return { key: "end", message: `${name}: the end date is before the start date.` };
   }
-  if (tool.endYear !== PRESENT && Number(tool.endYear) < Number(tool.startYear)) {
-    return `${name}: the end year is before the start year.`;
+  return null;
+}
+
+function checkChoices(
+  data: IntakeData,
+  fields: readonly (ChoiceField | MultiChoiceField)[],
+): FieldError | null {
+  for (const field of fields) {
+    if (field in CHOICE_FIELDS) {
+      const value = data[field as ChoiceField];
+      if (value && !CHOICE_FIELDS[field as ChoiceField].includes(value)) {
+        return { field, message: "Please choose one of the listed options." };
+      }
+    } else {
+      const values = data[field as MultiChoiceField];
+      if (values.some((value) => !MULTI_CHOICE_FIELDS[field as MultiChoiceField].includes(value))) {
+        return { field, message: "Please choose from the listed options." };
+      }
+    }
   }
-  if (tool.canExport && !CAN_EXPORT_OPTIONS.includes(tool.canExport)) {
-    return `${name}: please pick an export answer.`;
-  }
-  return "";
+  return null;
 }
 
 /** Returns the first problem on the given step, in the order fields appear. */
 export function validateStep(step: number, data: IntakeData): FieldError | null {
-  const fail = (field: IntakeField, message: string) => ({ field, message });
+  const fail = (field: IntakeField, message: string, extra: Partial<FieldError> = {}) => ({ field, message, ...extra });
 
   if (step === 0) {
-    if (isBlank(data.firstName)) return fail("firstName", "Please add your first name.");
-    if (isBlank(data.lastName)) return fail("lastName", "Please add your last name.");
+    if (isBlank(data.companyName)) return fail("companyName", "Please add your company name.");
+    if (isBlank(data.contactName)) return fail("contactName", "Please add the primary contact’s name.");
     const email = data.email.trim();
     if (email.length > MAX_LENGTH.email || !EMAIL_PATTERN.test(email)) {
-      return fail("email", "Please enter a valid work email.");
-    }
-    if (isBlank(data.companyName)) return fail("companyName", "Please add your company name.");
-    if (!COUNTRIES.includes(data.country)) return fail("country", "Please choose your country.");
-    if (isBlank(data.description)) {
-      return fail("description", "Please tell us in a sentence or two what your company does.");
+      return fail("email", "Please enter a valid email address.");
     }
   }
 
   if (step === 1) {
-    if (!isValidYear(data.startYear)) {
-      return fail("startYear", "Please pick the year the company started operating.");
+    const country = checkChoices(data, ["country"]);
+    if (country) return { ...country, message: "Please choose a country from the list." };
+    const founded = data.yearFounded.trim();
+    if (founded && !NOT_SURE.test(founded)) {
+      const year = Number(founded);
+      if (!/^\d{4}$/.test(founded) || year < 1600 || year > new Date().getFullYear()) {
+        return fail("yearFounded", "Please write the year founded as four digits, for example 1998.");
+      }
     }
-    if (data.endYear !== PRESENT && !isValidYear(data.endYear)) {
-      return fail("endYear", "Please pick when the company stopped operating.");
-    }
-    if (data.endYear !== PRESENT && Number(data.endYear) < Number(data.startYear)) {
-      return fail("endYear", "The end year is before the starting year.");
-    }
-    if (!STATUS_OPTIONS.includes(data.status)) {
-      return fail("status", "Please choose the company’s operating status.");
-    }
-    if (!isCount(data.fte)) {
-      return fail("fte", "Please enter the number of current full-time employees (0 if none).");
-    }
-    if (data.ftePeak.trim() && !isCount(data.ftePeak)) {
-      return fail("ftePeak", "Peak full-time employees should be a whole number.");
-    }
-    if (data.contractors.trim() && !isCount(data.contractors)) {
-      return fail("contractors", "Contractors should be a whole number.");
-    }
-    if (!INDUSTRIES.includes(data.industry)) return fail("industry", "Please choose an industry.");
-    if (!REVENUE_OPTIONS.includes(data.revenue)) {
-      return fail("revenue", "Please choose an annual revenue range.");
-    }
-    if (!VOLUME_OPTIONS.includes(data.volume)) {
-      return fail("volume", "Please estimate your total data volume.");
-    }
-    if (!TRANSFER_OPTIONS.includes(data.transfer)) {
-      return fail("transfer", "Please tell us how soon you could transfer your data.");
-    }
-    if (!EXPORT_ABILITY_OPTIONS.includes(data.exportAbility)) {
-      return fail("exportAbility", "Please tell us whether your team can export and upload.");
-    }
-    if (data.heardFrom && !HEARD_FROM_OPTIONS.includes(data.heardFrom)) {
-      return fail("heardFrom", "Please re-check how you heard about us.");
+    const choices = checkChoices(data, ["status", "revenue", "planningCycles", "customerTypes"]);
+    if (choices) return choices;
+    if (data.planningCycles.includes(NO_PLANNING) && data.planningCycles.length > 1) {
+      return fail("planningCycles", `“${NO_PLANNING}” can’t be combined with other planning cycles.`);
     }
   }
 
-  if (step === 2) {
-    if (data.tools.length === 0) {
-      return fail("tools", "Please add at least one system your company uses or has used.");
+  if (step === 3) {
+    const choices = checkChoices(data, ["licensingReadiness", "transfer", "exportAbility"]);
+    if (choices) return choices;
+  }
+
+  if (step === 4 && data.trackRecord.length > MAX_TRACK_RECORD) {
+    return fail("trackRecord", `Please list at most ${MAX_TRACK_RECORD} numbers.`);
+  }
+
+  if (step === 5 && data.workflows.length !== WORKFLOW_COUNT) {
+    return fail("workflows", "Please describe up to two workflows.");
+  }
+
+  if (step === 6) {
+    if (data.systems.length > MAX_SYSTEMS) {
+      return fail("systems", `Please list at most ${MAX_SYSTEMS} systems.`);
     }
-    if (data.tools.length > MAX_TOOLS) {
-      return fail("tools", `Please list at most ${MAX_TOOLS} systems.`);
+    for (const [index, system] of data.systems.entries()) {
+      const problem = validateSystem(system, index);
+      if (problem) {
+        return fail("systems", problem.message, { index, focusId: `di-system-${index}-${problem.key}` });
+      }
     }
-    for (const tool of data.tools) {
-      const message = validateTool(tool);
-      if (message) return fail("tools", message);
-    }
+    const choices = checkChoices(data, ["codebase", "formerEmployeeData"]);
+    if (choices) return choices;
     if (!data.consent) {
-      return fail("consent", "Please confirm AiPi Solutions may contact you about licensing this data.");
+      return fail("consent", "Please tick the box to confirm you understand how AiPi treats these answers.");
     }
   }
 
