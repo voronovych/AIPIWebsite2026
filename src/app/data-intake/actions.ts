@@ -21,8 +21,9 @@ import {
   validateIntake,
 } from "@/utils/dataIntake";
 import { isValidIntakeToken } from "@/utils/dataIntakeAccess";
+import { fillInventoryPdf, inventoryPdfFilename } from "@/utils/fillInventoryPdf";
 import { saveIntakeSubmission } from "@/utils/saveIntakeSubmission";
-import { sendFormEmail } from "@/utils/sendFormEmail";
+import { type EmailAttachment, sendFormEmail } from "@/utils/sendFormEmail";
 
 const NOTIFY_ADDRESSES = ["cmorehouse@aipisolutions.com", "mozmen@aipisolutions.com"];
 
@@ -94,7 +95,11 @@ function parseIntakeData(input: unknown): IntakeData {
   };
 }
 
-function formatSubmission(submission: Submission, storedAt: string | undefined): string {
+function formatSubmission(
+  submission: Submission,
+  storedAt: string | undefined,
+  pdfAttached: boolean,
+): string {
   const value = (text: string) => text || "(not provided)";
   const block = (text: string) =>
     text ? text.split("\n").map((line) => `  ${line}`).join("\n") : "  (not provided)";
@@ -149,6 +154,7 @@ function formatSubmission(submission: Submission, storedAt: string | undefined):
     storedAt
       ? `Saved to: ${storedAt}`
       : "Saved to: NOT SAVED. Saving to the server failed, so this email is the only copy.",
+    ...(pdfAttached ? [] : ["PDF: NOT ATTACHED. The filled-in form couldn't be attached; every answer is below."]),
     "",
     "=== 1. CONTACT ===",
     field("Company name", submission.companyName),
@@ -241,27 +247,54 @@ export async function submitDataIntake(
     console.error("Data intake submission failed to save:", error);
   }
 
+  // The filled-in Data Inventory Form PDF goes along as an attachment. If it
+  // can't be built, the email still carries every answer in its body.
+  let attachment: EmailAttachment | undefined;
+
+  try {
+    attachment = {
+      filename: inventoryPdfFilename(submission.companyName),
+      contentType: "application/pdf",
+      content: Buffer.from(await fillInventoryPdf(submission)),
+    };
+  } catch (error) {
+    console.error("Data intake PDF failed to generate:", error);
+  }
+
   const email = {
     to: NOTIFY_ADDRESSES,
     subject: `Data intake from ${submission.companyName.replace(/\s+/g, " ")}`,
-    text: formatSubmission(submission, storedAt),
+    text: formatSubmission(submission, storedAt, Boolean(attachment)),
+    attachment,
   };
 
-  try {
-    await sendFormEmail({ ...email, replyTo: submission.email });
-  } catch (error) {
-    // SES can refuse an unusual Reply-To address, and transient errors happen;
-    // the visitor's address is in the body, so try once more without it.
-    console.error("Data intake email failed; retrying without Reply-To:", error);
+  // SES can refuse an unusual Reply-To address, and transient errors happen,
+  // so retry without Reply-To (the visitor's address is in the body), then,
+  // as a last resort, without the PDF, so the answers always get through.
+  const attempts = [
+    { ...email, replyTo: submission.email },
+    email,
+    ...(attachment
+      ? [{ ...email, attachment: undefined, text: formatSubmission(submission, storedAt, false) }]
+      : []),
+  ];
+  let sent = false;
+
+  for (const attempt of attempts) {
     try {
-      await sendFormEmail(email);
-    } catch (retryError) {
-      console.error("Data intake submission failed to send:", retryError);
-      return {
-        ok: false,
-        error: `Something went wrong sending your answers. Please try again, or email ${CONTACT_ADDRESS}.`,
-      };
+      await sendFormEmail(attempt);
+      sent = true;
+      break;
+    } catch (error) {
+      console.error("Data intake email attempt failed:", error);
     }
+  }
+
+  if (!sent) {
+    return {
+      ok: false,
+      error: `Something went wrong sending your answers. Please try again, or email ${CONTACT_ADDRESS}.`,
+    };
   }
 
   return { ok: true };
